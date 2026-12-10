@@ -1,0 +1,43 @@
+NEXORA ENGINE - HOW TO BUILD (on a Windows PC)
+
+What you need: Windows 10 or 11, 16 GB RAM or more, 100 GB free disk space, internet.
+The PC must stay on and plugged in while it builds (the builder keeps it awake).
+
+1. Download this repository (Code > Download ZIP) and unzip it, for example on the Desktop.
+2. Double-click   Nexora Engine Builder.cmd
+   (If Windows says "Windows protected your PC": More info > Run anyway. To avoid it, right-click
+   the downloaded ZIP > Properties > tick Unblock > OK, then unzip.)
+   Windows asks for administrator rights: say Yes. A window opens.
+3. Press Start.
+   - It first lists the tools it will install (Git, Python, 7-Zip, Visual Studio, Windows SDK)
+     and asks once. Say Yes.
+   - If it says "Restart Windows": restart, open the window again, press Continue.
+4. Wait. The first build takes many hours (about 8 to 15, an estimate). The bar shows progress.
+   Tick "Keep the PC usable (slower)" before Start if someone needs the PC meanwhile.
+
+PAUSE:     press Pause. Nothing already done is lost.
+CONTINUE:  press Continue (the same button). It carries on where it stopped.
+           Closing the window pauses too (it asks first). A power cut or a restart is fine too:
+           open the window again and press Continue.
+           (If it stopped during the first hour, while the source is prepared, that hour is done again.)
+FAILED?    the window says so and shows the last lines of the log. Send those lines.
+           The full logs: button "Open the logs" (they are in C:\nx\logs).
+           C:\nx is the build folder: do not delete it between runs.
+
+WHEN IT IS DONE the button "Open the result" opens the folder "dist". It holds:
+   - ungoogled-chromium_..._windows_x64.zip   the engine (about 200 MB)
+   - engine-release.json                      its version, size and SHA-256
+   - last-build.log
+
+PUT THE RESULT BACK INTO THIS REPOSITORY:
+   GitHub does not accept a file over 100 MB in a normal commit. So:
+   - on GitHub open this repository > Releases > Draft a new release,
+   - tag it with the Chromium version (for example engine-148.0.7778.215-1),
+   - drag the zip and engine-release.json into the release, Publish.
+
+WITHOUT THE WINDOW (the same thing in a console):
+   powershell -ExecutionPolicy Bypass -File .\run.ps1        (Ctrl+C pauses; run it again to continue)
+   powershell -ExecutionPolicy Bypass -File .\status.ps1     (progress, from another window)
+
+A later build with changed patches continues from C:\nx and takes much less time than the first.
+If the version or the patches changed, the builder says so and asks before it starts over.

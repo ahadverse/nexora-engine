@@ -1,0 +1,166 @@
+# Shared helpers of the engine build scripts. Used with:  . "$PSScriptRoot\common.ps1"
+
+function Say([string]$level, [string]$text) {
+  $line = '{0,-5} {1}' -f $level, $text
+  if ($level -eq 'FAIL') { Write-Host $line -ForegroundColor Red }
+  elseif ($level -eq 'WARN') { Write-Host $line -ForegroundColor Yellow }
+  elseif ($level -eq 'OK') { Write-Host $line -ForegroundColor Green }
+  elseif ($level -eq 'DO') { Write-Host $line -ForegroundColor Cyan }
+  else { Write-Host $line }
+}
+
+function Read-Pins {
+  $path = Join-Path $PSScriptRoot '..\pins.json'
+  return (Get-Content -Path $path -Raw | ConvertFrom-Json)
+}
+
+function Test-Admin {
+  return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# A program that was just installed is not on this window's PATH yet.
+function Update-SessionPath {
+  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+}
+
+# Runs a program and stops the script when it fails.
+function Invoke-Native([string]$exe, [string[]]$arguments) {
+  & $exe @arguments
+  if ($LASTEXITCODE -ne 0) { throw ('"' + $exe + '" failed with exit code ' + $LASTEXITCODE) }
+}
+
+function Find-Git {
+  $found = Get-Command git -ErrorAction SilentlyContinue | Where-Object { $_.CommandType -eq 'Application' } | Select-Object -First 1
+  if ($found) { return $found.Source }
+  foreach ($path in @('C:\Program Files\Git\cmd\git.exe')) { if (Test-Path $path) { return $path } }
+  return $null
+}
+
+# The Microsoft Store shortcut named python.exe does not count.
+function Find-Python {
+  $found = Get-Command python -ErrorAction SilentlyContinue | Where-Object { $_.CommandType -eq 'Application' -and $_.Source -notlike '*\WindowsApps\*' } | Select-Object -First 1
+  if ($found) { return $found.Source }
+  foreach ($minor in @('313', '312', '311')) {
+    foreach ($base in @($env:ProgramFiles, (Join-Path $env:LOCALAPPDATA 'Programs\Python'))) {
+      $path = Join-Path $base ('Python' + $minor + '\python.exe')
+      if (Test-Path $path) { return $path }
+    }
+  }
+  return $null
+}
+
+function Test-PythonVersion([string]$python, [string]$minimum) {
+  if (-not $python) { return $false }
+  $text = (& $python --version 2>&1) | Out-String
+  if ($text -notmatch 'Python (\d+)\.(\d+)') { return $false }
+  $need = $minimum.Split('.')
+  $major = [int]$Matches[1]; $minor = [int]$Matches[2]
+  return ($major -gt [int]$need[0]) -or ($major -eq [int]$need[0] -and $minor -ge [int]$need[1])
+}
+
+function Find-SevenZip {
+  foreach ($path in @('C:\Program Files\7-Zip\7z.exe', 'C:\Program Files (x86)\7-Zip\7z.exe')) { if (Test-Path $path) { return $path } }
+  $found = Get-Command 7z -ErrorAction SilentlyContinue | Where-Object { $_.CommandType -eq 'Application' } | Select-Object -First 1
+  if ($found) { return $found.Source }
+  return $null
+}
+
+function Find-Vswhere {
+  $path = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  if (Test-Path $path) { return $path }
+  return $null
+}
+
+function Find-VisualStudio {
+  $vswhere = Find-Vswhere
+  if (-not $vswhere) { return $null }
+  $path = & $vswhere -products '*' -prerelease -latest -property installationPath
+  if ($path) { return $path.Trim() }
+  return $null
+}
+
+function Test-VsComponent([string]$id) {
+  $vswhere = Find-Vswhere
+  if (-not $vswhere) { return $false }
+  $hit = & $vswhere -products '*' -prerelease -latest -requires $id -property installationPath
+  return [bool]$hit
+}
+
+function Find-VcVars {
+  $vs = Find-VisualStudio
+  if (-not $vs) { return $null }
+  $path = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+  if (Test-Path $path) { return $path }
+  return $null
+}
+
+# Deletes a folder the safe way (a junction inside is removed, not followed).
+function Remove-Tree([string]$path) {
+  if (Test-Path $path) { cmd /c rmdir /s /q ('"' + $path + '"') }
+}
+
+# Takes the environment that Visual Studio's vcvars64.bat sets (compiler, SDK paths) into this window,
+# so a program started from here sees it. This avoids a batch file, which asks "Terminate batch job?" on Ctrl+C.
+function Import-VsEnv([string]$vcvars) {
+  $lines = cmd /c ('"' + $vcvars + '" >nul && set')
+  foreach ($line in $lines) {
+    if ($line -match '^([^=]+)=(.*)$') { Set-Item -Path ('Env:' + $Matches[1]) -Value $Matches[2] }
+  }
+}
+
+# One line of progress from the end of a build log.
+function Show-Progress([string]$log, $watch) {
+  if (-not (Test-Path $log)) { return }
+  $tail = @(Get-Content $log -Tail 40 -ErrorAction SilentlyContinue)
+  $time = $watch.Elapsed.ToString('hh\:mm\:ss')
+  $step = $tail | Where-Object { $_ -match '^\[\d+/\d+\]' } | Select-Object -Last 1
+  if ($step -and $step -match '^\[(\d+)/(\d+)\]') {
+    $percent = [math]::Round(100 * [int]$Matches[1] / [int]$Matches[2], 1)
+    Write-Host ($time + '  compiling: ' + $percent + '%  (' + $Matches[1] + ' of ' + $Matches[2] + ' steps)')
+  } elseif ($tail.Count -gt 0) {
+    $last = [string]$tail[$tail.Count - 1]
+    if ($last.Length -gt 110) { $last = $last.Substring(0, 110) }
+    Write-Host ($time + '  ' + $last)
+  }
+}
+
+# Runs a command line with its output going to a log file. Returns the exit code.
+# Ctrl+C (or closing the window) stops it; the work already done is kept.
+function Invoke-Logged([string]$commandLine, [string]$workDir, [string]$log, [int]$everySeconds = 60) {
+  # Below normal priority keeps the PC usable. A new process takes its parent's priority when it starts,
+  # so this window goes first; the build and every compiler under it inherit it.
+  try { (Get-Process -Id $PID).PriorityClass = [Diagnostics.ProcessPriorityClass]::BelowNormal } catch { }
+  $process = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c "' + $commandLine + ' >> "' + $log + '" 2>&1"') -WorkingDirectory $workDir -NoNewWindow -PassThru
+  $null = $process.Handle
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  try {
+    while (-not $process.HasExited) {
+      Start-Sleep -Seconds $everySeconds
+      Show-Progress $log $watch
+    }
+    $process.WaitForExit()
+    return $process.ExitCode
+  } finally {
+    if (-not $process.HasExited) { & taskkill /T /F /PID $process.Id | Out-Null }
+  }
+}
+
+# Windows asks for a restart after some installs.
+function Test-RebootPending {
+  if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { return $true }
+  if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { return $true }
+  return $false
+}
+
+# The PC stays awake while this script runs.
+function Start-StayAwake {
+  if (-not ('Nexora.Power' -as [type])) {
+    Add-Type -Namespace Nexora -Name Power -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
+  }
+  # ES_CONTINUOUS (0x80000000) + ES_SYSTEM_REQUIRED (0x00000001); written as numbers because 0x80000000 is negative in PowerShell 5.1
+  [void][Nexora.Power]::SetThreadExecutionState([uint32]2147483649)
+}
+
+function Stop-StayAwake {
+  if ('Nexora.Power' -as [type]) { [void][Nexora.Power]::SetThreadExecutionState([uint32]2147483648) }
+}

@@ -1,0 +1,2 @@
+# Our own Chromium patches, applied after fingerprint-chromium's, in this order.
+# One file name per line (the files sit in this folder). Empty for the first, plain build.
