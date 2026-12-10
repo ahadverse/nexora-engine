@@ -119,8 +119,17 @@ function Show-Progress([string]$log, $watch) {
     Write-Host ($time + '  compiling: ' + $percent + '%  (' + $Matches[1] + ' of ' + $Matches[2] + ' steps)')
   } elseif ($tail.Count -gt 0) {
     $last = [string]$tail[$tail.Count - 1]
-    if ($last.Length -gt 110) { $last = $last.Substring(0, 110) }
-    Write-Host ($time + '  ' + $last)
+    if ($last.Length -gt 90) { $last = $last.Substring(0, 90) }
+    # The same message for minutes is normal (unpacking says nothing while it works). Say what is running,
+    # so a quiet log is not mistaken for a stopped build.
+    if ($last -ne $script:lastShown) { $script:lastShown = $last; $script:lastShownAt = Get-Date }
+    $quiet = ''
+    if ($script:lastShownAt -and ((Get-Date) - $script:lastShownAt).TotalSeconds -ge 45) {
+      $busy = @(Get-Process -Name '7z', 'python', 'ninja', 'clang-cl', 'lld-link', 'cmd' -ErrorAction SilentlyContinue | Group-Object Name | ForEach-Object { $_.Name + ' x' + $_.Count })
+      $minutes = [math]::Floor(((Get-Date) - $script:lastShownAt).TotalMinutes)
+      $quiet = '   [no new message for ' + $minutes + ' min, still working: ' + ($busy -join ', ') + ']'
+    }
+    Write-Host ($time + '  ' + $last + $quiet)
   }
 }
 
