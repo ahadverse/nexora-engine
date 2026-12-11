@@ -58,6 +58,28 @@ function Test-PythonVersion([string]$python, [string]$minimum) {
   return ($major -gt [int]$need[0]) -or ($major -eq [int]$need[0] -and $minor -ge [int]$need[1])
 }
 
+# Chromium's build tools (gn, and the build steps that gn starts) run the program named "python3". A normal
+# Python install has only "python.exe"; the only "python3.exe" on a Windows PC is the Microsoft Store shortcut,
+# which just prints "Python was not found". So: put a copy of python.exe named python3.exe next to it (it must
+# stay in that folder, it finds its libraries there) and make that folder the first one on PATH of this window.
+# Everything started from here (build.py, gn, ninja, the compilers) inherits it. Then check what the name
+# "python3" really gives, the way gn looks for it, so a mistake shows now and not hours into a build.
+function Initialize-BuildPython([string]$python) {
+  $folder = Split-Path $python -Parent
+  $copy = Join-Path $folder 'python3.exe'
+  if (-not (Test-Path $copy) -or ((Get-Item $copy).Length -ne (Get-Item $python).Length)) {
+    Copy-Item -Path $python -Destination $copy -Force
+  }
+  $env:Path = $folder + ';' + $env:Path
+  $first = @(& where.exe python3 2>$null) | Select-Object -First 1
+  if (-not $first -or ([string]$first).Trim() -ne $copy) {
+    throw ('The name "python3" does not lead to ' + $copy + ' (it leads to "' + $first + '"). The build tools would not find Python.')
+  }
+  $said = (& $copy --version) | Out-String
+  if ($said -notmatch 'Python 3\.\d+') { throw ('"python3 --version" did not answer as Python 3: ' + $said) }
+  return $copy
+}
+
 function Find-SevenZip {
   foreach ($path in @('C:\Program Files\7-Zip\7z.exe', 'C:\Program Files (x86)\7-Zip\7z.exe')) { if (Test-Path $path) { return $path } }
   $found = Get-Command 7z -ErrorAction SilentlyContinue | Where-Object { $_.CommandType -eq 'Application' } | Select-Object -First 1

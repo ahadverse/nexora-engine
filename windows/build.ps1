@@ -54,7 +54,12 @@ if ($Threads -gt 0) { $jobs = ' -j ' + $Threads }
 
 Import-VsEnv $vcvars
 $env:DEPOT_TOOLS_WIN_TOOLCHAIN = '0'
+# Must come after Import-VsEnv, which replaces PATH. gn looks for "python3" and finds only the Store shortcut otherwise.
+$python3 = Initialize-BuildPython $python
+Say 'OK' ('"python3" is ' + $python3)
 
+# Set when a resumed run still has to generate the build files (the first run stopped at "gn gen").
+$generate = $null
 if ($Resume) {
   foreach ($need in @('out\Default\args.gn', 'out\Default\gn.exe', 'third_party\rust-toolchain\bin\bindgen.exe')) {
     if (-not (Test-Path (Join-Path $source $need))) { throw ('Cannot resume: ' + $need + ' is missing, so the first run did not get as far as the compile. Use -Clean and run again without -Resume.') }
@@ -62,6 +67,12 @@ if ($Resume) {
   $ninja = Join-Path $source 'third_party\ninja\ninja.exe'
   $command = '"' + $ninja + '" -C out\Default chrome chromedriver mini_installer' + $jobs
   $folder = $source
+  # build.py runs "gn gen" after it has built gn.exe and before ninja. If it stopped in between there is no
+  # build.ninja yet, and ninja alone would say so. Do that one step here (about a minute or two).
+  if (-not (Test-Path (Join-Path $source 'out\Default\build.ninja'))) {
+    $generate = '"' + (Join-Path $source 'out\Default\gn.exe') + '" gen out\Default --fail-on-unused-args'
+    Say 'INFO' 'The build files are not generated yet: running gn gen first'
+  }
   Say 'INFO' 'Continuing the compile'
 } else {
   if (Test-Path (Join-Path $source 'BUILD.gn')) { throw 'The source is already prepared. Use -Resume to continue the compile, or -Clean to start over.' }
@@ -75,7 +86,9 @@ Say 'INFO' 'To pause: press Ctrl+C or close this window. To continue: run it aga
 Start-StayAwake
 $watch = [Diagnostics.Stopwatch]::StartNew()
 try {
-  $code = Invoke-Logged $command $folder $log
+  $code = 0
+  if ($generate) { $code = Invoke-Logged $generate $source $log 20 }
+  if ($code -eq 0) { $code = Invoke-Logged $command $folder $log }
 } finally {
   Stop-StayAwake
 }
