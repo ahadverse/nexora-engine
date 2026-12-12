@@ -41,7 +41,9 @@ function Start-Browser([string[]]$flags) {
   $out = Join-Path $dir 'out.txt'
   $err = Join-Path $dir 'err.txt'
   New-Item -ItemType Directory -Force -Path $profile | Out-Null
-  $arguments = @('--headless=new', '--no-first-run', '--disable-gpu', ('--user-data-dir="' + $profile + '"'), '--dump-dom') + $flags + @($page)
+  # --do-not-de-elevate: the builder runs as administrator, and Chromium started that way hands over to a new
+  # copy of itself as the normal user and exits at once with code 0, so nothing it prints reaches this script.
+  $arguments = @('--headless=new', '--no-first-run', '--disable-gpu', '--do-not-de-elevate', ('--user-data-dir="' + $profile + '"'), '--dump-dom') + $flags + @($page)
   $timedOut = $false
   $code = -1
   try {
