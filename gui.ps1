@@ -141,7 +141,13 @@ function Get-LogLines {
     $reader = New-Object IO.StreamReader($stream)
     $text = $reader.ReadToEnd()
     $reader.Close()
-    return @($text -split "`r?`n" | Where-Object { $_ -ne '' } | Select-Object -Last 300)
+    $lines = @($text -split "`r?`n" | Where-Object { $_ -ne '' } | Select-Object -Last 300)
+    # The error text of a failed run goes to a second file; the real reason is often only there.
+    if ($script:child -and $script:child.HasExited -and $script:child.ExitCode -ne 0 -and -not $script:paused -and (Test-Path ($script:runLog + '.err'))) {
+      $errorLines = @(Get-Content ($script:runLog + '.err') -Tail 6 -ErrorAction SilentlyContinue | Where-Object { $_ -ne '' })
+      if ($errorLines.Count -gt 0) { $lines += @('ERROR (the error text of the run):') + $errorLines }
+    }
+    return $lines
   } catch { return @() }
 }
 
