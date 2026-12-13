@@ -2,3 +2,5 @@
 *.ps1 text eol=crlf
 *.txt text eol=crlf
 *.cmd text eol=crlf
+# patches are applied to source files with LF endings
+*.patch text eol=lf

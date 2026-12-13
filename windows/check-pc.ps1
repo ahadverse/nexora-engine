@@ -5,15 +5,14 @@
 #   powershell -ExecutionPolicy Bypass -File .\check-pc.ps1 -BuildDrive D
 #
 # -BuildDrive  the drive that will hold the source and the build (default: C)
-# -Version     the Chromium version that will be built
 # The result is also written to nexora-pc-check.txt next to this script.
 
 param(
-  [string]$BuildDrive = 'C',
-  [string]$Version = '148.0.7778.215'
+  [string]$BuildDrive = 'C'
 )
 
 $ErrorActionPreference = 'Continue'
+$pins = Get-Content (Join-Path $PSScriptRoot '..\pins.json') -Raw | ConvertFrom-Json
 $lines = New-Object System.Collections.Generic.List[string]
 $script:fails = 0
 $script:warns = 0
@@ -34,7 +33,7 @@ function Find-Tool([string]$name, [string[]]$extra) {
   return $null
 }
 
-Say 'INFO' ('Nexora engine build check, Chromium ' + $Version + ', build drive ' + $BuildDrive + ':')
+Say 'INFO' ('Nexora engine build check, Chromium ' + $pins.chromium + ', build drive ' + $BuildDrive + ':')
 
 # Windows
 $os = Get-CimInstance Win32_OperatingSystem
@@ -104,7 +103,6 @@ else {
     $components = @{
       'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' = 'C++ compiler tools'
       'Microsoft.VisualStudio.Component.VC.ATLMFC'        = 'MFC and ATL'
-      'Microsoft.VisualStudio.Component.Windows11SDK.26100' = 'Windows 11 SDK 10.0.26100'
     }
     foreach ($id in $components.Keys) {
       $hit = & $vswhere -latest -products '*' -requires $id -property installationPath
@@ -115,6 +113,8 @@ else {
 }
 $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
 if (Test-Path $sdkRoot) { Say 'INFO' ('Windows SDKs: ' + ((Get-ChildItem $sdkRoot -Directory | Where-Object { $_.Name -like '10.*' } | ForEach-Object { $_.Name }) -join ', ')) }
+if (Test-Path (Join-Path $sdkRoot ($pins.windowsSdk.version + '.0'))) { Say 'OK' ('Windows SDK ' + $pins.windowsSdk.version) }
+else { Say 'FAIL' ('Windows SDK ' + $pins.windowsSdk.version + ' is missing') }
 if (Test-Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\dbghelp.dll')) { Say 'OK' 'Debugging Tools for Windows are installed' }
 else { Say 'FAIL' 'Debugging Tools for Windows are missing (part of the Windows SDK)' }
 
@@ -132,10 +132,10 @@ try {
   else { Say 'WARN' 'Defender watches every file of the build (adding the build folder as an exclusion makes the build much faster)' }
 } catch { Say 'INFO' 'Defender exclusions: could not be read (run as administrator)' }
 
-# Download speed: the first 40 MB of the source archive
+# Download speed: 40 MB from Google's download server
 try {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  $url = 'https://commondatastorage.googleapis.com/chromium-browser-official/chromium-' + $Version + '-lite.tar.xz'
+  $url = 'https://commondatastorage.googleapis.com/chromium-browser-official/chromium-' + $pins.chromium + '-lite.tar.xz'
   $request = [Net.HttpWebRequest]::Create($url)
   $request.AddRange(0, 41943039)
   $request.Timeout = 60000
@@ -148,10 +148,9 @@ try {
   $stream.Close(); $response.Close()
   $watch.Stop()
   $mbPerSecond = [math]::Round(($total / 1MB) / $watch.Elapsed.TotalSeconds, 1)
-  $minutes = [math]::Round((1593195044 / 1MB) / $mbPerSecond / 60, 0)
-  if ($mbPerSecond -ge 5) { Say 'OK' ('Download speed: ' + $mbPerSecond + ' MB/s (the 1.5 GB source takes about ' + $minutes + ' minutes)') }
-  else { Say 'WARN' ('Download speed: ' + $mbPerSecond + ' MB/s (the 1.5 GB source takes about ' + $minutes + ' minutes)') }
-} catch { Say 'FAIL' ('Could not download the source archive: ' + $_.Exception.Message) }
+  if ($mbPerSecond -ge 5) { Say 'OK' ('Download speed: ' + $mbPerSecond + ' MB/s') }
+  else { Say 'WARN' ('Download speed: ' + $mbPerSecond + ' MB/s (the source is many GB: the first part will take long)') }
+} catch { Say 'FAIL' ("Could not download from Google's server: " + $_.Exception.Message) }
 
 Say 'INFO' ('Result: ' + $script:fails + ' to fix, ' + $script:warns + ' warnings')
 $out = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'nexora-pc-check.txt' } else { Join-Path (Get-Location) 'nexora-pc-check.txt' }

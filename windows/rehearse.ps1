@@ -1,6 +1,6 @@
 # Nexora engine build: a rehearsal of the FIRST HOUR of the build, on any PC (also one that cannot compile).
-# It fetches the pinned scripts, adds our patches, then runs upstream's build.py: download and hash check of
-# the Chromium source, unpacking, removing binaries, applying every patch, domain substitution, writing
+# It fetches the pinned scripts, adds our patches, then runs upstream's build.py: download of
+# the Chromium source with git, unpacking, removing binaries, applying every patch, domain substitution, writing
 # args.gn. Then build.py needs Visual Studio; if this PC has none, it stops there. That is the expected end.
 #
 # Use it before a build day, and after every change of the patches: a patch that does not apply shows up here
@@ -26,22 +26,23 @@ $pins = Read-Pins
 $python = Find-Python
 if (-not (Test-PythonVersion $python $pins.python.minimum)) { throw 'Python 3.11 or newer is needed.' }
 if (-not (Find-SevenZip)) { throw '7-Zip is needed.' }
-$shown = (& $python -m pip show httplib2 2>$null) | Out-String
-if ($shown -notmatch ('Version:\s*' + [regex]::Escape($pins.python.httplib2))) { throw ('Run: python -m pip install httplib2==' + $pins.python.httplib2) }
+foreach ($module in $pins.python.modules.PSObject.Properties) {
+  if (-not (Test-PythonModule $python $module.Name $module.Value)) { throw ('Run: python -m pip install ' + $module.Name + '==' + $module.Value) }
+}
 
 $drive = Get-PSDrive -Name ($Root.Substring(0, 1)) -PSProvider FileSystem
 $freeGb = [math]::Round($drive.Free / 1GB, 0)
-Say 'INFO' ('Drive ' + $drive.Name + ': ' + $freeGb + ' GB free (the prepared source takes about 20 to 30 GB)')
-if ($freeGb -lt 40) { throw 'At least 40 GB free space is needed for the rehearsal.' }
+Say 'INFO' ('Drive ' + $drive.Name + ': ' + $freeGb + ' GB free (the source takes about 50 GB)')
+if ($freeGb -lt 70) { throw 'At least 70 GB free space is needed for the rehearsal.' }
 
 Say 'INFO' 'Step 1 of 2: scripts and patches'
 & (Join-Path $PSScriptRoot 'get-source.ps1') -Root $Root
 
-Say 'INFO' 'Step 2 of 2: download, unpack, patch (build.py). A progress line comes every 30 seconds.'
+Say 'INFO' 'Step 2 of 2: download, unpack, patch (build.py). It can take some hours. A progress line comes every 30 seconds.'
 $work = Join-Path $Root 'ucw'
 $source = Join-Path $work 'build\src'
 if (Test-Path (Join-Path $source 'BUILD.gn')) {
-  Say 'INFO' 'A prepared source is already there: it is thrown away first (the download is kept).'
+  Say 'INFO' 'A prepared source is already there: it is thrown away first (the downloaded tools are kept).'
   & (Join-Path $PSScriptRoot 'build.ps1') -Root $Root -Clean
 }
 $logDir = Join-Path $Root 'logs'
@@ -49,9 +50,11 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir ('rehearsal-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
 Say 'INFO' ('Log: ' + $log)
 $env:DEPOT_TOOLS_WIN_TOOLCHAIN = '0'
+Set-ChromiumGit
+[void](Initialize-BuildPython $python)
 Start-StayAwake
 $watch = [Diagnostics.Stopwatch]::StartNew()
-try { $code = Invoke-Logged ('"' + $python + '" build.py --tarball') $work $log 30 } finally { Stop-StayAwake }
+try { $code = Invoke-Logged ('"' + $python + '" build.py') $work $log 30 } finally { Stop-StayAwake }
 $time = $watch.Elapsed.ToString('hh\:mm\:ss')
 
 $argsFile = Join-Path $source 'out\Default\args.gn'

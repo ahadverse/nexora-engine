@@ -76,9 +76,9 @@ if (-not $vs) {
 
 # Windows SDK with the debugging tools
 $sdkInclude = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
-$sdkOk = (Test-Path $sdkInclude) -and (Get-ChildItem $sdkInclude -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '10.0.26100.*' })
+$sdkOk = (Test-Path $sdkInclude) -and (Get-ChildItem $sdkInclude -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like ($pins.windowsSdk.version + '.*') })
 $debuggers = Test-Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\dbghelp.dll')
-if ($sdkOk -and $debuggers) { Say 'OK' 'Windows SDK 10.0.26100 with Debugging Tools is installed' }
+if ($sdkOk -and $debuggers) { Say 'OK' ('Windows SDK ' + $pins.windowsSdk.version + ' with Debugging Tools is installed') }
 else {
   Plan ('Install the Windows SDK ' + $pins.windowsSdk.version + ' with all features, including Debugging Tools') {
     $script:bigInstall = $true
@@ -86,18 +86,15 @@ else {
   }
 }
 
-# Python module that the build script imports
-$httplibOk = $false
-if ($pythonOk) {
-  $shown = (& $python -m pip show httplib2 2>$null) | Out-String
-  $httplibOk = $shown -match ('Version:\s*' + [regex]::Escape($pins.python.httplib2))
-}
-if ($httplibOk) { Say 'OK' ('Python module httplib2 ' + $pins.python.httplib2 + ' is installed') }
-else {
-  Plan ('Install the Python module httplib2 ' + $pins.python.httplib2) {
-    $exe = Find-Python
-    if (-not $exe) { throw 'Python was not found after the install; open a new PowerShell window and run this again.' }
-    Invoke-Native $exe @('-m', 'pip', 'install', ('httplib2==' + $pins.python.httplib2))
+# Python modules that the build needs
+foreach ($module in $pins.python.modules.PSObject.Properties) {
+  if ($pythonOk -and (Test-PythonModule $python $module.Name $module.Value)) { Say 'OK' ('Python module ' + $module.Name + ' ' + $module.Value + ' is installed') }
+  else {
+    Plan ('Install the Python module ' + $module.Name + ' ' + $module.Value) {
+      $exe = Find-Python
+      if (-not $exe) { throw 'Python was not found after the install; open a new PowerShell window and run this again.' }
+      Invoke-Native $exe @('-m', 'pip', 'install', ($module.Name + '==' + $module.Value))
+    }
   }
 }
 

@@ -1,17 +1,13 @@
 {
-  "chromium": "148.0.7778.215",
+  "chromium": "159.0.8154.58",
   "windowsRepo": {
     "url": "https://github.com/ungoogled-software/ungoogled-chromium-windows.git",
-    "tag": "148.0.7778.215-1.1",
-    "commit": "f69a7a568bc1d1a90ca8765514a41cd6dec4c14a"
+    "tag": "159.0.8154.58-1.1",
+    "commit": "c1ce31f871301152b3f3bd7b298fbdd1bcc03add"
   },
-  "fingerprintRepo": {
-    "url": "https://github.com/adryfish/fingerprint-chromium.git",
-    "tag": "148.0.7778.215",
-    "commit": "13b89eae304123f0710f2d33fd0816a2f61d7ffc"
-  },
-  "python": { "winget": "Python.Python.3.12", "minimum": "3.11", "httplib2": "0.22.0" },
-  "windowsSdk": { "winget": "Microsoft.WindowsSDK.10.0.26100", "version": "10.0.26100.7705" },
+  "ungoogledCommit": "a0d83e70ad876025e7727266318c9e8d23b98a3b",
+  "python": { "winget": "Python.Python.3.12", "minimum": "3.11", "modules": { "httplib2": "0.22.0", "clang": "21.1.7" } },
+  "windowsSdk": { "winget": "Microsoft.WindowsSDK.10.0.28000", "version": "10.0.28000" },
   "visualStudio": { "winget": "Microsoft.VisualStudio.2022.Community" },
   "disk": { "minimumFreeGb": 100 }
 }

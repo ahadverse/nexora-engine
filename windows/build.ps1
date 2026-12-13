@@ -3,7 +3,7 @@
 #
 #   .\build.ps1 -Root C:\nx            first run: downloads the source, applies the patches, builds
 #   .\build.ps1 -Root C:\nx -Resume    continues the compile where it stopped (the source stays as it is)
-#   .\build.ps1 -Root C:\nx -Clean     throws the prepared source away (keeps the download)
+#   .\build.ps1 -Root C:\nx -Clean     throws the prepared source away (keeps the downloaded tools)
 #
 # Pause: Ctrl+C or close the window. Continue: run it again (with -Resume once the compile has started).
 # Everything is written to <Root>\logs\build-*.log.
@@ -33,7 +33,7 @@ if ($Clean) {
       if ($item.PSIsContainer) { Remove-Tree $item.FullName } else { Remove-Item $item.FullName -Force }
     }
   }
-  Say 'OK' 'The prepared source is gone. The downloaded archive was kept.'
+  Say 'OK' 'The prepared source is gone. The downloaded tools were kept.'
   return
 }
 
@@ -45,7 +45,8 @@ if (-not $vcvars) { throw 'Visual Studio with the C++ tools was not found. Run s
 
 $drive = Get-PSDrive -Name ($Root.Substring(0, 1)) -PSProvider FileSystem
 $freeGb = [math]::Round($drive.Free / 1GB, 0)
-if ($freeGb -lt $pins.disk.minimumFreeGb) { throw ('Only ' + $freeGb + ' GB free on ' + $drive.Name + ': a build needs ' + $pins.disk.minimumFreeGb + ' GB.') }
+# Only before the first run: a resumed build has its own files on the drive already.
+if (-not $Resume -and $freeGb -lt $pins.disk.minimumFreeGb) { throw ('Only ' + $freeGb + ' GB free on ' + $drive.Name + ': a build needs ' + $pins.disk.minimumFreeGb + ' GB.') }
 
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir ('build-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
@@ -54,6 +55,7 @@ if ($Threads -gt 0) { $jobs = ' -j ' + $Threads }
 
 Import-VsEnv $vcvars
 $env:DEPOT_TOOLS_WIN_TOOLCHAIN = '0'
+Set-ChromiumGit
 # Must come after Import-VsEnv, which replaces PATH. gn looks for "python3" and finds only the Store shortcut otherwise.
 $python3 = Initialize-BuildPython $python
 Say 'OK' ('"python3" is ' + $python3)
@@ -61,7 +63,7 @@ Say 'OK' ('"python3" is ' + $python3)
 # Set when a resumed run still has to generate the build files (the first run stopped at "gn gen").
 $generate = $null
 if ($Resume) {
-  foreach ($need in @('out\Default\args.gn', 'out\Default\gn.exe', 'third_party\rust-toolchain\bin\bindgen.exe')) {
+  foreach ($need in @('out\Default\args.gn', 'out\Default\gn.exe', 'third_party\rust-toolchain\bin\bindgen.exe', 'third_party\rust-toolchain\crubit\bin\cc_bindings_from_rs.exe')) {
     if (-not (Test-Path (Join-Path $source $need))) { throw ('Cannot resume: ' + $need + ' is missing, so the first run did not get as far as the compile. Use -Clean and run again without -Resume.') }
   }
   $ninja = Join-Path $source 'third_party\ninja\ninja.exe'
@@ -76,7 +78,9 @@ if ($Resume) {
   Say 'INFO' 'Continuing the compile'
 } else {
   if (Test-Path (Join-Path $source 'BUILD.gn')) { throw 'The source is already prepared. Use -Resume to continue the compile, or -Clean to start over.' }
-  $command = '"' + $python + '" build.py --tarball' + $jobs
+  # Chromium's source is taken with git, as the official build of the Windows packaging repo does it.
+  # (build.py --tarball, the other way, is not what that repo builds and checks.)
+  $command = '"' + $python + '" build.py' + $jobs
   $folder = $work
   Say 'INFO' 'First run: download, prepare, patch, build'
 }

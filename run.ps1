@@ -7,7 +7,7 @@
 #
 # PAUSE:   press Ctrl+C or close the window. Nothing is lost.
 # CONTINUE: run the same command again. It carries on where it stopped.
-#           (If it stopped in the first hour, while preparing the source, that hour is done again.)
+#           (If it stopped while the source was still being downloaded and prepared, that part is done again.)
 # STATUS:  from another window, run .\status.ps1
 #
 # -Root      the short build folder (default C:\nx; it must stay between runs)
@@ -117,14 +117,15 @@ if ($prepared -and (Test-Path $stateFile)) {
 # ---- Step 3 of 4: build ----
 Say 'INFO' 'Step 3 of 4: build (the long part)'
 $compileStarted = $true
-foreach ($need in @('out\Default\args.gn', 'out\Default\gn.exe', 'third_party\rust-toolchain\bin\bindgen.exe')) {
+foreach ($need in @('out\Default\args.gn', 'out\Default\gn.exe', 'third_party\rust-toolchain\bin\bindgen.exe', 'third_party\rust-toolchain\crubit\bin\cc_bindings_from_rs.exe')) {
   if (-not (Test-Path (Join-Path $source $need))) { $compileStarted = $false }
 }
 if ($compileStarted) {
   & (Join-Path $scripts 'build.ps1') -Root $Root -Resume -Threads $Threads
 } else {
-  # The first hour (download, prepare, patch) did not finish before: do it again from a clean state.
-  if (Test-Path (Join-Path $source 'BUILD.gn')) { & (Join-Path $scripts 'build.ps1') -Root $Root -Clean }
+  # The first part (download, prepare, patch) did not finish before: do it again from a clean state.
+  # A download that was cut can leave a folder that git cannot continue, so anything there goes.
+  if (Test-Path $source) { & (Join-Path $scripts 'build.ps1') -Root $Root -Clean }
   Set-Content -Path $stateFile -Value (@{ inputs = $fingerprint } | ConvertTo-Json) -Encoding UTF8
   & (Join-Path $scripts 'build.ps1') -Root $Root -Threads $Threads
 }

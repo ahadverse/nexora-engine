@@ -58,6 +58,11 @@ function Test-PythonVersion([string]$python, [string]$minimum) {
   return ($major -gt [int]$need[0]) -or ($major -eq [int]$need[0] -and $minor -ge [int]$need[1])
 }
 
+function Test-PythonModule([string]$python, [string]$name, [string]$version) {
+  $shown = (& $python -m pip show $name 2>$null) | Out-String
+  return $shown -match ('Version:\s*' + [regex]::Escape($version) + '\s')
+}
+
 # Chromium's build tools (gn, and the build steps that gn starts) run the program named "python3". A normal
 # Python install has only "python.exe"; the only "python3.exe" on a Windows PC is the Microsoft Store shortcut,
 # which just prints "Python was not found". So: put a copy of python.exe named python3.exe next to it (it must
@@ -121,6 +126,15 @@ function Remove-Tree([string]$path) {
   if (Test-Path $path) { cmd /c rmdir /s /q ('"' + $path + '"') }
 }
 
+# The git settings Chromium's Windows build asks for, for this window and what it starts; the PC's own are not touched.
+function Set-ChromiumGit {
+  $env:GIT_CONFIG_COUNT = '2'
+  $env:GIT_CONFIG_KEY_0 = 'core.autocrlf'
+  $env:GIT_CONFIG_VALUE_0 = 'false'
+  $env:GIT_CONFIG_KEY_1 = 'core.longpaths'
+  $env:GIT_CONFIG_VALUE_1 = 'true'
+}
+
 # Takes the environment that Visual Studio's vcvars64.bat sets (compiler, SDK paths) into this window,
 # so a program started from here sees it. This avoids a batch file, which asks "Terminate batch job?" on Ctrl+C.
 function Import-VsEnv([string]$vcvars) {
@@ -147,7 +161,7 @@ function Show-Progress([string]$log, $watch) {
     if ($last -ne $script:lastShown) { $script:lastShown = $last; $script:lastShownAt = Get-Date }
     $quiet = ''
     if ($script:lastShownAt -and ((Get-Date) - $script:lastShownAt).TotalSeconds -ge 45) {
-      $busy = @(Get-Process -Name '7z', 'python', 'ninja', 'clang-cl', 'lld-link', 'cmd' -ErrorAction SilentlyContinue | Group-Object Name | ForEach-Object { $_.Name + ' x' + $_.Count })
+      $busy = @(Get-Process -Name 'git', 'git-remote-https', 'cipd', '7z', 'python', 'ninja', 'clang-cl', 'lld-link', 'cmd' -ErrorAction SilentlyContinue | Group-Object Name | ForEach-Object { $_.Name + ' x' + $_.Count })
       $minutes = [math]::Floor(((Get-Date) - $script:lastShownAt).TotalMinutes)
       $quiet = '   [no new message for ' + $minutes + ' min, still working: ' + ($busy -join ', ') + ']'
     }

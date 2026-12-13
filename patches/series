@@ -1,2 +1,24 @@
-# Our own Chromium patches, applied after fingerprint-chromium's, in this order.
-# One file name per line (the files sit in this folder). Empty for the first, plain build.
+# Nexora's Chromium patches, applied after ungoogled-chromium's own, in this order.
+# One file name per line; the files sit in this folder.
+#
+# 000 to 021: from https://github.com/adryfish/fingerprint-chromium, tag 148.0.7778.215
+# (BSD-3-Clause, see LICENSE.fingerprint-chromium), moved by us to Chromium 159.
+# Before the next version: node tools/port-check.mjs <version> <ungoogled-chromium checkout> <new folder>
+000-add-fingerprint-switches.patch
+001-disable-runtime.enable.patch
+002-user-agent-fingerprint.patch
+003-audio-fingerprint.patch
+005-hardware-concurrency-fingerprint.patch
+006-font-fingerprint.patch
+007-shadow-root.patch
+009-webdriver.patch
+010-headless.patch
+011-gpu-info.patch
+012-canvas-get-image-data.patch
+013-canvas-toDataURL.patch
+014-client-rects.patch
+015-canvas-measure-text.patch
+016-webgl-readPixels.patch
+018-timezone.patch
+020-webgl-getparameter-timing.patch
+021-device-memory-cap.patch

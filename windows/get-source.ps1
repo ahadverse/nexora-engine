@@ -12,10 +12,18 @@ $pins = Read-Pins
 $git = Find-Git
 if (-not $git) { throw 'Git is not installed. Run setup-tools.ps1 first.' }
 
-$work = Join-Path $Root 'ucw'          # the Windows packaging repo; the submodule folder inside holds the fingerprint repo
+$work = Join-Path $Root 'ucw'          # the Windows packaging repo; its submodule folder holds ungoogled-chromium
 $engineDir = Join-Path $PSScriptRoot '..'
 $ours = Join-Path $engineDir 'patches'
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
+
+# The build folder of another Chromium version holds nothing that can be used again, and the new one needs its space.
+$oldRecord = Join-Path $work 'NEXORA_SOURCE.txt'
+$oldBuild = Join-Path $work 'build'
+if ((Test-Path $oldRecord) -and (Test-Path $oldBuild) -and ((Get-Content $oldRecord -TotalCount 1) -ne ('chromium ' + $pins.chromium))) {
+  Say 'DO' 'Removing the build folder of the other Chromium version'
+  Remove-Tree $oldBuild
+}
 
 function Git-Head([string]$folder) { return ((& $git -C $folder rev-parse HEAD) | Out-String).Trim() }
 
@@ -30,20 +38,19 @@ $head = Git-Head $work
 if ($head -ne $pins.windowsRepo.commit) { throw ('The Windows repo tag points to ' + $head + ' but pins.json says ' + $pins.windowsRepo.commit + '. Do not build; look at what changed.') }
 Say 'OK' ('Windows repo ' + $pins.windowsRepo.tag + ' at ' + $head.Substring(0, 10))
 
-# 2. The fingerprint repo takes the place of the ungoogled-chromium submodule
+# 2. ungoogled-chromium, at the commit the Windows repo itself names
 $sub = Join-Path $work 'ungoogled-chromium'
-if (-not (Test-Path (Join-Path $sub '.git'))) {
-  if ((Test-Path $sub) -and (Get-ChildItem $sub -Force | Select-Object -First 1)) { throw ($sub + ' exists and is not a git folder; delete it and run again.') }
-  Say 'DO' ('Clone ' + $pins.fingerprintRepo.url)
-  Invoke-Native $git @('clone', '--no-recurse-submodules', $pins.fingerprintRepo.url, $sub)
+if (Test-Path (Join-Path $sub '.git')) {
+  $origin = ((& $git -C $sub remote get-url origin) | Out-String).Trim()
+  # The 148 build line kept another repository in this folder.
+  if ($origin -notmatch 'ungoogled-chromium(\.git)?$') { Remove-Tree $sub }
 }
-Invoke-Native $git @('-C', $sub, 'fetch', '--tags', '--quiet')
-# Our patches are added to the checked-out files below, so start from a clean tag every time.
-Invoke-Native $git @('-C', $sub, 'checkout', '--quiet', '--force', $pins.fingerprintRepo.tag)
+Invoke-Native $git @('-C', $work, 'submodule', 'update', '--init', '--force', '--quiet', 'ungoogled-chromium')
+# Our patches are added to the checked-out files below, so start from a clean commit every time.
 Invoke-Native $git @('-C', $sub, 'clean', '-fdq')
 $head = Git-Head $sub
-if ($head -ne $pins.fingerprintRepo.commit) { throw ('The fingerprint repo tag points to ' + $head + ' but pins.json says ' + $pins.fingerprintRepo.commit + '. Do not build; look at what changed.') }
-Say 'OK' ('Fingerprint repo ' + $pins.fingerprintRepo.tag + ' at ' + $head.Substring(0, 10))
+if ($head -ne $pins.ungoogledCommit) { throw ('ungoogled-chromium is at ' + $head + ' but pins.json says ' + $pins.ungoogledCommit + '. Do not build; look at what changed.') }
+Say 'OK' ('ungoogled-chromium at ' + $head.Substring(0, 10))
 
 $version = (Get-Content (Join-Path $sub 'chromium_version.txt') -Raw).Trim()
 if ($version -ne $pins.chromium) { throw ('chromium_version.txt says ' + $version + ' but pins.json says ' + $pins.chromium) }
@@ -59,7 +66,7 @@ if (Test-Path $seriesFile) {
 $target = Join-Path $sub 'patches\extra\nexora'
 $series = Join-Path $sub 'patches\series'
 $hashes = New-Object System.Collections.Generic.List[string]
-if ($names.Count -eq 0) { Say 'INFO' 'No patches of our own yet: this is the plain fingerprint-chromium build.' }
+if ($names.Count -eq 0) { Say 'WARN' 'patches\series is empty: this would be a plain ungoogled-chromium build, without fingerprint switches.' }
 else {
   New-Item -ItemType Directory -Force -Path $target | Out-Null
   $text = [IO.File]::ReadAllText($series)
@@ -79,7 +86,7 @@ else {
 $record = @(
   ('chromium ' + $version),
   ('windows repo ' + $pins.windowsRepo.tag + ' ' + $pins.windowsRepo.commit),
-  ('fingerprint repo ' + $pins.fingerprintRepo.tag + ' ' + $pins.fingerprintRepo.commit),
+  ('ungoogled-chromium ' + $pins.ungoogledCommit),
   ('our patches ' + $names.Count)
 ) + $hashes
 Set-Content -Path (Join-Path $work 'NEXORA_SOURCE.txt') -Value $record -Encoding UTF8
