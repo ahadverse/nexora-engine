@@ -1,7 +1,7 @@
 # Nexora engine build: a short check of a browser folder (an extracted engine).
 # It starts the browser without a window, with fingerprint switches, and reads what a page sees.
 #
-#   powershell -ExecutionPolicy Bypass -File .\smoke-test.ps1 -Folder C:\path\to\engine -Version 148.0.7778.215
+#   powershell -ExecutionPolicy Bypass -File .\smoke-test.ps1 -Folder C:\path\to\engine -Version 159.0.8154.58
 
 param(
   [Parameter(Mandatory = $true)][string]$Folder,
@@ -23,8 +23,11 @@ Write-Host ('INFO  chrome.exe says ' + $info)
 if ($Version) { Check ($info -eq $Version) ('Version is ' + $Version) }
 
 # A page that writes what it sees into the page itself; --dump-dom prints it.
-$script = 'document.body.textContent=[navigator.hardwareConcurrency,navigator.platform,navigator.webdriver,navigator.userAgent.indexOf("Chrome/")>0].join("|")'
-$page = 'data:text/html,' + [uri]::EscapeDataString('<body><script>' + $script + '</script></body>')
+$script = 'document.body.textContent=[navigator.hardwareConcurrency,navigator.platform,navigator.webdriver,navigator.userAgent.indexOf("Chrome/")>0,navigator.userAgentData?.brands.find(b=>b.brand==="Chromium")?.version].join("|")'
+# A file, not a "data:" address: there a page is not a secure context and has no navigator.userAgentData.
+$pageFile = Join-Path ([IO.Path]::GetTempPath()) ('nx-smoke-' + [guid]::NewGuid().ToString('N') + '.html')
+Set-Content -Path $pageFile -Value ('<body><script>' + $script + '</script></body>') -Encoding ASCII
+$page = ([uri]$pageFile).AbsoluteUri
 
 # A text file as a string. An empty or missing file gives '' (Get-Content -Raw gives $null for an empty file).
 function Read-Text([string]$path) {
@@ -94,11 +97,13 @@ function Read-Page([string[]]$flags) {
 $windows = Read-Page @('--fingerprint=1234', '--fingerprint-platform=windows', '--fingerprint-hardware-concurrency=12', '--disable-spoofing=canvas')
 Write-Host ('INFO  Windows profile sees: ' + $windows)
 $parts = $windows.Split('|')
-Check ($parts.Count -ge 4) 'The page ran and answered'
-if ($parts.Count -ge 4) {
+Check ($parts.Count -ge 5) 'The page ran and answered'
+if ($parts.Count -ge 5) {
   Check ($parts[0] -eq '12') 'CPU cores follow the switch (12)'
   Check ($parts[1] -eq 'Win32') 'Platform is Win32'
   Check ($parts[2] -ne 'true') 'navigator.webdriver is not true'
+  # A site compares these two: userAgentData must name the engine's own major version.
+  if ($Version) { Check ($parts[4] -eq $Version.Split('.')[0]) ('userAgentData names Chromium ' + $Version.Split('.')[0] + ' (it says ' + $parts[4] + ')') }
 }
 
 $mac = Read-Page @('--fingerprint=1234', '--fingerprint-platform=macos', '--fingerprint-platform-version=15.2.0', '--fingerprint-hardware-concurrency=8', '--disable-spoofing=canvas')
@@ -106,5 +111,6 @@ Write-Host ('INFO  macOS profile sees:   ' + $mac)
 $parts = $mac.Split('|')
 if ($parts.Count -ge 2) { Check ($parts[1] -eq 'MacIntel') 'A macOS profile says MacIntel' } else { Check $false 'The macOS page answered' }
 
+Remove-Item $pageFile -Force -ErrorAction SilentlyContinue
 if ($failed -gt 0) { Write-Host ($failed.ToString() + ' check(s) failed') -ForegroundColor Red; exit 1 }
 Write-Host 'All checks passed' -ForegroundColor Green

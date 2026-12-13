@@ -92,7 +92,18 @@ $watch = [Diagnostics.Stopwatch]::StartNew()
 try {
   $code = 0
   if ($generate) { $code = Invoke-Logged $generate $source $log 20 }
-  if ($code -eq 0) { $code = Invoke-Logged $command $folder $log }
+  if ($code -eq 0) {
+    $code = Invoke-Logged $command $folder $log
+    # A cut connection during the large download is the likeliest way a first run fails. build.py can be started
+    # again there: ungoogled-chromium's clone.py resets the source it has and goes on. Once files have been pruned
+    # and patched that is not safe any more, so only a failure before "Unpacking downloads" is tried again.
+    for ($retry = 1; $retry -le 2 -and $code -ne 0 -and -not $Resume; $retry++) {
+      if (Select-String -Path $log -SimpleMatch 'Unpacking downloads' -Quiet) { break }
+      Say 'WARN' ('The download stopped (exit code ' + $code + '). Trying again in 2 minutes (' + $retry + ' of 2).')
+      Start-Sleep -Seconds 120
+      $code = Invoke-Logged $command $folder $log
+    }
+  }
 } finally {
   Stop-StayAwake
 }

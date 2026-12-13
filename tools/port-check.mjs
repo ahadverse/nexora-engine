@@ -125,6 +125,16 @@ for (const header of headers) {
   if (header.startsWith('src/') && (await gitiles(upstream(`v8/${header}`))) !== null) continue;
   lost.push(header);
 }
+// Browser versions written down in our data (Edge's) must be of the same major version as the engine:
+// a site compares them with the User-Agent. Four numbers make a browser version; three are a system's.
+const data = join(tree, 'components/ungoogled/fingerprint_data.h');
+const major = version.split('.')[0];
+const stale = existsSync(data)
+  ? [...readFileSync(data, 'utf8').matchAll(/"((\d+)\.\d+\.\d+\.\d+)"/g)].filter((m) => m[2] !== major).map((m) => m[1])
+  : [];
+if (stale.length) console.log(`FAIL fingerprint_data.h names another major version: ${stale.join(', ')}`);
+problems += stale.length;
+
 console.log(`\n${headers.size} included headers, not found: ${lost.join(', ') || 'none'}`);
 console.log(`${version}: ${problems ? `${problems} patch(es) FAILED` : 'every patch applies'}`);
 process.exit(problems || lost.length ? 1 : 0);

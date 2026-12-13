@@ -90,7 +90,7 @@ new file mode 100644
 index 0000000..616bbe6
 --- /dev/null
 +++ b/components/ungoogled/fingerprint_data.h
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,68 @@
 +// Copyright (c) 2020 The ungoogled-chromium Authors. All rights reserved.
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -114,24 +114,15 @@ index 0000000..616bbe6
 +// Browser Default Versions
 +// =============================================================================
 +
-+// Chromium version list (for seed-based selection)
-+constexpr const char* kChromiumVersions[] = {
-+    "148.0.7778.217",
-+    "148.0.7778.179",
-+    "148.0.7778.168",
-+    "148.0.7778.97"
-+};
-+
-+// Edge full version list (Client Hints, for seed-based selection)
++// Edge of the same major version as the engine. These are the only version
++// numbers written down here: tools/port-check.mjs fails when they fall behind.
++// From https://edgeupdates.microsoft.com/api/products (Stable, Windows x64).
 +constexpr const char* kEdgeVersions[] = {
-+    "148.0.3967.54",
-+    "148.0.3967.96",
-+    "148.0.3967.83",
-+    "148.0.3967.70"
++    "159.0.4402.55"
 +};
 +
 +// Default version for User-Agent string suffix (reduced)
-+constexpr const char* kEdgeUAVersion = "148.0.0.0";
++constexpr const char* kEdgeUAVersion = "159.0.0.0";
 +
 +// User-Agent string suffixes
 +constexpr const char* kEdgeUASuffix = " Edg/";
@@ -275,43 +266,30 @@ index 905d30f..8d047e9 100644
  }  // namespace
  
  UserAgentBrandVersion::UserAgentBrandVersion(const std::string& ua_brand,
-@@ -237,4 +310,173 @@ bool operator==(const UserAgentOverride& a, const UserAgentOverride& b) {
+@@ -237,4 +310,160 @@ bool operator==(const UserAgentOverride& a, const UserAgentOverride& b) {
           a.ua_metadata_override == b.ua_metadata_override;
  }
  
-+// Get Chromium version based on brand and seed
-+// Priority:
-+// 1. If brand is Chrome with custom version -> return custom version
-+// 2. If brand is not Chrome (Edge) -> return latest version
-+// 3. If has fingerprint seed -> return kChromiumVersions[seed % size]
-+// 4. Otherwise -> return first version in array
-+std::string GetChromiumVersion() {
-+  using namespace ungoogled::fingerprint;
++// The version to report: the one given for the Chrome brand, else the engine's
++// own, read from the "Chromium" entry that embedder_support put in the list.
++// Nothing here names a version number, so it cannot fall behind the engine.
++std::string GetChromiumVersion(const blink::UserAgentMetadata& metadata) {
 +  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
 +
-+  if (command_line->HasSwitch(::switches::kFingerprintBrand)) {
-+    std::string brand = base::ToLowerASCII(
-+        command_line->GetSwitchValueASCII(::switches::kFingerprintBrand));
-+    // 1. Chrome with custom version
-+    if (brand == "chrome" && command_line->HasSwitch(::switches::kFingerprintBrandVersion)) {
-+      return command_line->GetSwitchValueASCII(::switches::kFingerprintBrandVersion);
-+    }
-+    // 2. Non-Chrome brand (Edge) -> use latest Chromium version
-+    if (brand != "chrome" && !brand.empty()) {
-+      return kChromiumVersions[0];
-+    }
++  if (command_line->HasSwitch(::switches::kFingerprintBrand) &&
++      command_line->HasSwitch(::switches::kFingerprintBrandVersion) &&
++      base::ToLowerASCII(command_line->GetSwitchValueASCII(
++          ::switches::kFingerprintBrand)) == "chrome") {
++    return command_line->GetSwitchValueASCII(
++        ::switches::kFingerprintBrandVersion);
 +  }
 +
-+  // 3. Check if has fingerprint seed
-+  if (command_line->HasSwitch(::switches::kFingerprint)) {
-+    int seed = 0;
-+    base::StringToInt(
-+        command_line->GetSwitchValueASCII(::switches::kFingerprint), &seed);
-+    return kChromiumVersions[seed % std::size(kChromiumVersions)];
++  for (const auto& entry : metadata.brand_full_version_list) {
++    if (entry.brand == "Chromium") {
++      return entry.version;
++    }
 +  }
-+
-+  // 4. Return first version
-+  return kChromiumVersions[0];
++  return metadata.full_version;
 +}
 +
 +// Helper to extract major version from full version string
@@ -353,7 +331,7 @@ index 905d30f..8d047e9 100644
 +
 +  using namespace ungoogled::fingerprint;
 +
-+  std::string chromium_version = GetChromiumVersion();
++  std::string chromium_version = GetChromiumVersion(*metadata);
 +  std::string chromium_major = GetMajorVersion(chromium_version);
 +  int seed = 0;
 +  base::StringToInt(chromium_major, &seed);
