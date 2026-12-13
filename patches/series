@@ -10,7 +10,6 @@
 003-audio-fingerprint.patch
 005-hardware-concurrency-fingerprint.patch
 006-font-fingerprint.patch
-007-shadow-root.patch
 009-webdriver.patch
 010-headless.patch
 011-gpu-info.patch
