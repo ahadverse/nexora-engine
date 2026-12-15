@@ -51,6 +51,7 @@ function Find-Python {
 
 function Test-PythonVersion([string]$python, [string]$minimum) {
   if (-not $python) { return $false }
+  $ErrorActionPreference = 'Continue'
   $text = (& $python --version 2>&1) | Out-String
   if ($text -notmatch 'Python (\d+)\.(\d+)') { return $false }
   $need = $minimum.Split('.')
@@ -59,6 +60,9 @@ function Test-PythonVersion([string]$python, [string]$minimum) {
 }
 
 function Test-PythonModule([string]$python, [string]$name, [string]$version) {
+  # "pip show" of a missing module writes a warning to stderr. In Windows PowerShell 5.1 with the scripts'
+  # 'Stop' setting that stops the whole script (even with 2>$null), so inside this function errors only continue.
+  $ErrorActionPreference = 'Continue'
   $shown = (& $python -m pip show $name 2>$null) | Out-String
   return $shown -match ('Version:\s*' + [regex]::Escape($version) + '\s')
 }
@@ -76,6 +80,7 @@ function Initialize-BuildPython([string]$python) {
     Copy-Item -Path $python -Destination $copy -Force
   }
   $env:Path = $folder + ';' + $env:Path
+  $ErrorActionPreference = 'Continue' # where.exe writes to stderr when it finds nothing; the check below reports that
   $first = @(& where.exe python3 2>$null) | Select-Object -First 1
   if (-not $first -or ([string]$first).Trim() -ne $copy) {
     throw ('The name "python3" does not lead to ' + $copy + ' (it leads to "' + $first + '"). The build tools would not find Python.')
