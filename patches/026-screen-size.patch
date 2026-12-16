@@ -1,0 +1,105 @@
+diff --git a/third_party/blink/renderer/core/css/media_values.cc b/third_party/blink/renderer/core/css/media_values.cc
+index 8d4c988..db718c4 100644
+--- a/third_party/blink/renderer/core/css/media_values.cc
++++ b/third_party/blink/renderer/core/css/media_values.cc
+@@ -18,6 +18,7 @@
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_view.h"
++#include "third_party/blink/renderer/core/frame/nexora_screen.h"
+ #include "third_party/blink/renderer/core/frame/settings.h"
+ #include "third_party/blink/renderer/core/layout/adjust_for_absolute_zoom.h"
+ #include "third_party/blink/renderer/core/layout/layout_view.h"
+@@ -167,6 +168,9 @@ int MediaValues::CalculateDeviceWidth(LocalFrame* frame) {
+   const display::ScreenInfo& screen_info =
+       frame->GetPage()->GetChromeClient().GetScreenInfo(*frame);
+   int device_width = screen_info.rect.width();
++  if (const gfx::Size profile = NexoraScreenSize(); !profile.IsEmpty()) {
++    device_width = profile.width();
++  }
+   if (frame->GetSettings()->GetReportScreenSizeInPhysicalPixelsQuirk()) {
+     device_width = static_cast<int>(
+         lroundf(device_width * screen_info.device_scale_factor));
+@@ -179,6 +183,9 @@ int MediaValues::CalculateDeviceHeight(LocalFrame* frame) {
+   const display::ScreenInfo& screen_info =
+       frame->GetPage()->GetChromeClient().GetScreenInfo(*frame);
+   int device_height = screen_info.rect.height();
++  if (const gfx::Size profile = NexoraScreenSize(); !profile.IsEmpty()) {
++    device_height = profile.height();
++  }
+   if (frame->GetSettings()->GetReportScreenSizeInPhysicalPixelsQuirk()) {
+     device_height = static_cast<int>(
+         lroundf(device_height * screen_info.device_scale_factor));
+diff --git a/third_party/blink/renderer/core/frame/nexora_screen.h b/third_party/blink/renderer/core/frame/nexora_screen.h
+new file mode 100644
+index 0000000..d545b4c
+--- /dev/null
++++ b/third_party/blink/renderer/core/frame/nexora_screen.h
+@@ -0,0 +1,34 @@
++// Nexora: the screen a profile says it has.
++
++#ifndef THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_NEXORA_SCREEN_H_
++#define THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_NEXORA_SCREEN_H_
++
++#include "base/command_line.h"
++#include "base/strings/string_number_conversions.h"
++#include "components/ungoogled/ungoogled_switches.h"
++#include "ui/gfx/geometry/size.h"
++
++namespace blink {
++
++// From --fingerprint-screen-width and --fingerprint-screen-height, in CSS pixels.
++// Empty when the profile keeps this computer's screen.
++inline gfx::Size NexoraScreenSize() {
++  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
++  int width = 0;
++  int height = 0;
++  if (!command_line->HasSwitch(::switches::kFingerprint) ||
++      !base::StringToInt(command_line->GetSwitchValueASCII(
++                             ::switches::kFingerprintScreenWidth),
++                         &width) ||
++      !base::StringToInt(command_line->GetSwitchValueASCII(
++                             ::switches::kFingerprintScreenHeight),
++                         &height) ||
++      width <= 0 || height <= 0) {
++    return gfx::Size();
++  }
++  return gfx::Size(width, height);
++}
++
++}  // namespace blink
++
++#endif  // THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_NEXORA_SCREEN_H_
+diff --git a/third_party/blink/renderer/core/frame/screen.cc b/third_party/blink/renderer/core/frame/screen.cc
+index ed50289..78c4622 100644
+--- a/third_party/blink/renderer/core/frame/screen.cc
++++ b/third_party/blink/renderer/core/frame/screen.cc
+@@ -34,6 +34,7 @@
+ #include "third_party/blink/renderer/core/event_target_names.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
++#include "third_party/blink/renderer/core/frame/nexora_screen.h"
+ #include "third_party/blink/renderer/core/frame/settings.h"
+ #include "third_party/blink/renderer/core/page/chrome_client.h"
+ #include "ui/display/screen_info.h"
+@@ -175,6 +176,20 @@ gfx::Rect Screen::GetRect(bool available) const {
+   LocalFrame* frame = DomWindow()->GetFrame();
+   const display::ScreenInfo& screen_info = GetScreenInfo();
+   gfx::Rect rect = available ? screen_info.available_rect : screen_info.rect;
++  // The profile's screen. The taskbar keeps its real size inside it.
++  if (const gfx::Size profile = NexoraScreenSize(); !profile.IsEmpty()) {
++    if (available) {
++      rect = gfx::Rect(
++          screen_info.available_rect.x() - screen_info.rect.x(),
++          screen_info.available_rect.y() - screen_info.rect.y(),
++          profile.width() - (screen_info.rect.width() -
++                             screen_info.available_rect.width()),
++          profile.height() - (screen_info.rect.height() -
++                              screen_info.available_rect.height()));
++    } else {
++      rect = gfx::Rect(profile);
++    }
++  }
+   if (frame->GetSettings()->GetReportScreenSizeInPhysicalPixelsQuirk())
+     return gfx::ScaleToRoundedRect(rect, screen_info.device_scale_factor);
+   if (frame->GetDocument() && frame->GetDocument()->TextScaleMetaTagPresent()) {
