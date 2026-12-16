@@ -1,0 +1,115 @@
+diff --git a/third_party/blink/renderer/core/dom/element.cc b/third_party/blink/renderer/core/dom/element.cc
+index 2a6f8c3..a6cc555 100644
+--- a/third_party/blink/renderer/core/dom/element.cc
++++ b/third_party/blink/renderer/core/dom/element.cc
+@@ -40,6 +40,7 @@
+ #include "components/viz/common/surfaces/tracked_element_rects.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/mojom/scroll/scroll_enums.mojom-blink.h"
++#include "third_party/blink/renderer/core/dom/nexora_rect_noise.h"
+ #include "third_party/blink/public/mojom/scroll/scroll_into_view_params.mojom-blink.h"
+ #include "third_party/blink/public/web/web_autofill_state.h"
+ #include "third_party/blink/renderer/bindings/core/v8/dictionary.h"
+@@ -3521,8 +3522,11 @@ DOMRectList* Element::getClientRects() {
+       (!command_line->HasSwitch(::switches::kDisableSpoofing) ||
+        command_line->GetSwitchValueASCII(::switches::kDisableSpoofing).find("clientrects") == std::string::npos)) {
+     if (!ShouldSkipClientRectsOffset()) {
++      const float zoom = element_layout_object->Style().EffectiveZoom();
+       for (auto& rect : rects) {
+-        rect.Offset(GetDocument().GetNoiseFactorX(), GetDocument().GetNoiseFactorY());
++        rect.Offset(
++            NexoraRectNoise(rect.x(), zoom, GetDocument().GetNoiseFactorX()),
++            NexoraRectNoise(rect.y(), zoom, GetDocument().GetNoiseFactorY()));
+       }
+     }
+   }
+@@ -3617,7 +3621,10 @@ gfx::RectF Element::GetBoundingClientRectNoLifecycleUpdate() const {
+       (!command_line->HasSwitch(::switches::kDisableSpoofing) ||
+        command_line->GetSwitchValueASCII(::switches::kDisableSpoofing).find("clientrects") == std::string::npos)) {
+     if (!ShouldSkipClientRectsOffset()) {
+-      result.Offset(GetDocument().GetNoiseFactorX(), GetDocument().GetNoiseFactorY());
++      const float zoom = element_layout_object->Style().EffectiveZoom();
++      result.Offset(
++          NexoraRectNoise(result.x(), zoom, GetDocument().GetNoiseFactorX()),
++          NexoraRectNoise(result.y(), zoom, GetDocument().GetNoiseFactorY()));
+     }
+   }
+   return result;
+diff --git a/third_party/blink/renderer/core/dom/nexora_rect_noise.h b/third_party/blink/renderer/core/dom/nexora_rect_noise.h
+new file mode 100644
+index 0000000..a8a25cc
+--- /dev/null
++++ b/third_party/blink/renderer/core/dom/nexora_rect_noise.h
+@@ -0,0 +1,24 @@
++// Nexora: noise for the rectangles a page reads.
++
++#ifndef THIRD_PARTY_BLINK_RENDERER_CORE_DOM_NEXORA_RECT_NOISE_H_
++#define THIRD_PARTY_BLINK_RENDERER_CORE_DOM_NEXORA_RECT_NOISE_H_
++
++#include <cmath>
++
++namespace blink {
++
++// Layout places boxes on a grid of 1/64 of a pixel, and a page can work out where such
++// a box must be: an element 8px from the edge is at exactly 8. Noise there would give
++// the browser away, so only a coordinate off the grid (turned, scaled, inside a run of
++// text) gets the profile's offset.
++inline float NexoraRectNoise(float coordinate, float zoom, double offset) {
++  const double units = static_cast<double>(coordinate) * zoom * 64.0;
++  // A float of this size cannot be closer to a whole number than this.
++  const double slack = 0.01 + std::abs(units) * 5e-7;
++  return std::abs(units - std::round(units)) < slack ? 0.0f
++                                                     : static_cast<float>(offset);
++}
++
++}  // namespace blink
++
++#endif  // THIRD_PARTY_BLINK_RENDERER_CORE_DOM_NEXORA_RECT_NOISE_H_
+diff --git a/third_party/blink/renderer/core/dom/range.cc b/third_party/blink/renderer/core/dom/range.cc
+index 77c565b..425a273 100644
+--- a/third_party/blink/renderer/core/dom/range.cc
++++ b/third_party/blink/renderer/core/dom/range.cc
+@@ -35,6 +35,7 @@
+ #include "third_party/blink/renderer/core/dom/document_fragment.h"
+ #include "third_party/blink/renderer/core/dom/events/event_dispatch_forbidden_scope.h"
+ #include "third_party/blink/renderer/core/dom/events/scoped_event_queue.h"
++#include "third_party/blink/renderer/core/dom/nexora_rect_noise.h"
+ #include "third_party/blink/renderer/core/dom/node.h"
+ #include "third_party/blink/renderer/core/dom/node_traversal.h"
+ #include "third_party/blink/renderer/core/dom/node_with_index.h"
+@@ -64,6 +65,7 @@
+ #include "third_party/blink/renderer/core/layout/layout_object.h"
+ #include "third_party/blink/renderer/core/layout/layout_text.h"
+ #include "third_party/blink/renderer/core/layout/layout_text_fragment.h"
++#include "third_party/blink/renderer/core/layout/layout_view.h"
+ #include "third_party/blink/renderer/core/page/scrolling/sync_scroll_attempt_heuristic.h"
+ #include "third_party/blink/renderer/core/svg/svg_svg_element.h"
+ #include "third_party/blink/renderer/core/trustedtypes/trusted_types_names.h"
+@@ -1674,8 +1676,13 @@ DOMRectList* Range::getClientRects() const {
+   if (command_line->HasSwitch(::switches::kFingerprint) &&
+       (!command_line->HasSwitch(::switches::kDisableSpoofing) ||
+        command_line->GetSwitchValueASCII(::switches::kDisableSpoofing).find("clientrects") == std::string::npos)) {
++    const LayoutView* view = owner_document_->GetLayoutView();
++    const float zoom = view ? view->Style().EffectiveZoom() : 1.0f;
+     for (gfx::QuadF& quad : quads) {
+-      quad.Offset(owner_document_->GetNoiseFactorX(), owner_document_->GetNoiseFactorY());
++      const gfx::RectF box = quad.BoundingBox();
++      quad.Offset(
++          NexoraRectNoise(box.x(), zoom, owner_document_->GetNoiseFactorX()),
++          NexoraRectNoise(box.y(), zoom, owner_document_->GetNoiseFactorY()));
+     }
+   }
+ 
+@@ -1691,7 +1698,11 @@ DOMRect* Range::getBoundingClientRect() const {
+   if (command_line->HasSwitch(::switches::kFingerprint) &&
+       (!command_line->HasSwitch(::switches::kDisableSpoofing) ||
+        command_line->GetSwitchValueASCII(::switches::kDisableSpoofing).find("clientrects") == std::string::npos)) {
+-    rect.Offset(owner_document_->GetNoiseFactorX(), owner_document_->GetNoiseFactorY());
++    const LayoutView* view = owner_document_->GetLayoutView();
++    const float zoom = view ? view->Style().EffectiveZoom() : 1.0f;
++    rect.Offset(
++        NexoraRectNoise(rect.x(), zoom, owner_document_->GetNoiseFactorX()),
++        NexoraRectNoise(rect.y(), zoom, owner_document_->GetNoiseFactorY()));
+   }
+   return DOMRect::FromRectF(rect);
+ }

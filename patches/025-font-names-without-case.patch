@@ -1,0 +1,43 @@
+diff --git a/third_party/blink/renderer/platform/fonts/font_cache.cc b/third_party/blink/renderer/platform/fonts/font_cache.cc
+index 42a7b1d..8b717ee 100644
+--- a/third_party/blink/renderer/platform/fonts/font_cache.cc
++++ b/third_party/blink/renderer/platform/fonts/font_cache.cc
+@@ -45,6 +45,7 @@
+ #include "base/numerics/safe_conversions.h"
+ #include "base/strings/escape.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
+ #include "base/system/sys_info.h"
+ #include "base/timer/elapsed_timer.h"
+ #include "base/trace_event/process_memory_dump.h"
+@@ -269,7 +270,10 @@ static bool IsBasicFont(const std::string& font_family) {
+     "BlinkMacSystemFont"
+   };
+ 
+-  return basic_fonts.count(font_family) > 0;
++  // Font names do not differ by case, so neither may the answer.
++  return std::ranges::any_of(basic_fonts, [&](const std::string& name) {
++    return base::EqualsCaseInsensitiveASCII(name, font_family);
++  });
+ }
+ 
+ 
+@@ -324,12 +328,15 @@ const FontPlatformData* FontCache::GetFontPlatformData(
+     std::vector<std::string> platform_fonts = GetPlatformFonts(spoofed_platform);
+ 
+     std::string fingerprint = command_line->GetSwitchValueASCII(::switches::kFingerprint);
+-    uint32_t hash = std::hash<std::string>{}(fingerprint + requested_family);
++    uint32_t hash = std::hash<std::string>{}(
++        fingerprint + base::ToLowerASCII(requested_family));
+ 
+     if (spoofed_platform != current_os) {
+       // 获取伪装平台的字体列表
+-      bool is_platform_font = std::find(platform_fonts.begin(), platform_fonts.end(),
+-                                        requested_family) != platform_fonts.end();
++      const bool is_platform_font = std::ranges::any_of(
++          platform_fonts, [&](const std::string& name) {
++            return base::EqualsCaseInsensitiveASCII(name, requested_family);
++          });
+       if (is_platform_font) {
+         // 伪装平台的字体，用当前系统的字体替代
+         size_t index = hash % current_os_fonts.size();

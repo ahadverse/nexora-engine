@@ -25,3 +25,6 @@
 # file to its source (windows\update-patches.ps1) and does not start over.
 022-link-ungoogled-switches.patch
 023-audio-and-text-measure-noise.patch
+024-client-rects-noise-off-the-grid-only.patch
+025-font-names-without-case.patch
+026-screen-size.patch
