@@ -21,3 +21,6 @@
 018-timezone.patch
 020-webgl-getparameter-timing.patch
 021-device-memory-cap.patch
+# Nexora's own. A new fix goes at the end as a new file: a PC in the middle of a build then adds just that
+# file to its source (windows\update-patches.ps1) and does not start over.
+022-link-ungoogled-switches.patch
