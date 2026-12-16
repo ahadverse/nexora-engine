@@ -1,0 +1,107 @@
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+index 073445a..fee5ebd 100644
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -2274,7 +2274,8 @@ TextMetrics* BaseRenderingContext2D::measureText(const String& text) {
+      // 映射到[-0.5, 0.5]范围
+     double norm_x = (hash_val_x & 0xFFFFFFFF) / 4294967295.0 - 0.5;
+     // 使用 0.00001 作为因子 (相当于原来的 1/100000.0)
+-    double noise_x = norm_x * 0.00001;
++    // A factor next to 1: Shuffle() multiplies the metrics by it.
++    double noise_x = 1.0 + norm_x * 0.00001;
+     if (HostAsOffscreenCanvas()) {
+       if (auto* window = DynamicTo<LocalDOMWindow>(GetTopExecutionContext())) {
+         if (window->GetFrame() && window->GetFrame()->GetDocument() && text.length() > 0) {
+diff --git a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
+index 7d656e8..157039b 100644
+--- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
++++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
+@@ -25,7 +25,10 @@
+ 
+ #include "third_party/blink/renderer/modules/webaudio/offline_audio_context.h"
+ 
++#include <bit>
++#include <functional>
+ #include <optional>
++#include <string>
+ 
+ #include "base/command_line.h"
+ #include "base/metrics/histogram_functions.h"
+@@ -187,22 +190,39 @@ OfflineAudioContext* OfflineAudioContext::Create(
+                                    render_quantum_frames, exception_state);
+ }
+ 
+-// 生成基于指纹的采样率噪声（范围 ±0.01）
+-float getSampleRateNoise(float sample_rate) {
+-    const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+-    if (command_line->HasSwitch(::switches::kFingerprint)) {
+-        std::string fingerprint_str = command_line->GetSwitchValueASCII(::switches::kFingerprint);
+-        if (!fingerprint_str.empty()) {
+-            std::string combined = fingerprint_str + std::to_string(static_cast<int>(sample_rate)) + "samplerate";
+-            uint32_t hash = std::hash<std::string>{}(combined);
+-            // 生成 ±0.01 范围的噪声
+-            float noise = ((static_cast<float>(hash % 10000) / 10000.0f) - 0.5f) * 0.02f;
+-            return noise;
+-        }
++namespace {
++
++// The rendered samples are what differs between profiles. Changing the sample
++// rate instead would show in context.sampleRate.
++void AddAudioFingerprintNoise(AudioBuffer* buffer) {
++  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
++  if (!command_line->HasSwitch(::switches::kFingerprint) ||
++      command_line->GetSwitchValueASCII(::switches::kDisableSpoofing)
++              .find("audio") != std::string::npos) {
++    return;
++  }
++
++  const size_t hash = std::hash<std::string>{}(
++      command_line->GetSwitchValueASCII(::switches::kFingerprint) + "audio");
++  // One of 2000 factors around 1, never 1 itself, far below what can be heard.
++  int step = static_cast<int>(hash % 2000) - 1000;
++  if (step >= 0) {
++    ++step;
++  }
++  const float factor = 1.0f + static_cast<float>(step) * 0x1p-23f;
++
++  for (unsigned channel = 0; channel < buffer->numberOfChannels(); ++channel) {
++    for (float& sample : buffer->getChannelData(channel)->AsSpan()) {
++      // Silence and round values, such as a constant 1 or 0.5, stay exact.
++      if (std::bit_cast<uint32_t>(sample) & 0xfff) {
++        sample *= factor;
++      }
+     }
+-    return 0.0f;
++  }
+ }
+ 
++}  // namespace
++
+ OfflineAudioContext::OfflineAudioContext(
+     LocalDOMWindow* window,
+     unsigned number_of_channels,
+@@ -214,15 +234,8 @@ OfflineAudioContext::OfflineAudioContext(
+                        ContextType::kOfflineContext,
+                        render_quantum_frames),
+       total_render_frames_(number_of_frames) {
+-  float adjusted_sample_rate = sample_rate;
+-  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+-  if (!command_line->HasSwitch(::switches::kDisableSpoofing) ||
+-      command_line->GetSwitchValueASCII(::switches::kDisableSpoofing).find("audio") == std::string::npos) {
+-    adjusted_sample_rate += getSampleRateNoise(sample_rate);
+-  }
+-
+   destination_node_ = OfflineAudioDestinationNode::Create(
+-      this, number_of_channels, adjusted_sample_rate);
++      this, number_of_channels, sample_rate);
+   Initialize();
+ }
+ 
+@@ -604,6 +617,7 @@ void OfflineAudioContext::OnChunkRendered() {
+   CHECK(rendered_buffer);
+   // Keep the target queued across `Resolve()` so synchronous thenable getters
+   // can enqueue more chunks without starting a duplicate render.
++  AddAudioFingerprintNoise(rendered_buffer.Get());
+   resolver->Resolve(rendered_buffer.Get());
+ 
+   if (IsContextCleared() ||

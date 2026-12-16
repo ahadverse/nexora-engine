@@ -24,3 +24,4 @@
 # Nexora's own. A new fix goes at the end as a new file: a PC in the middle of a build then adds just that
 # file to its source (windows\update-patches.ps1) and does not start over.
 022-link-ungoogled-switches.patch
+023-audio-and-text-measure-noise.patch
