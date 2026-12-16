@@ -98,9 +98,25 @@ foreach ($file in $inputs) {
 $fingerprint = ([BitConverter]::ToString($sha.ComputeHash($bytes.ToArray()))).Replace('-', '').ToLower()
 $stateFile = Join-Path $Root 'state.json'
 $prepared = Test-Path (Join-Path $source 'BUILD.gn')
+# The compile has started when these are there: the source was taken and every patch applied.
+function Test-CompileStarted {
+  foreach ($need in @('out\Default\args.gn', 'out\Default\gn.exe', 'third_party\rust-toolchain\bin\bindgen.exe', 'third_party\rust-toolchain\crubit\bin\cc_bindings_from_rs.exe')) {
+    if (-not (Test-Path (Join-Path $source $need))) { return $false }
+  }
+  return $true
+}
 if ($prepared -and (Test-Path $stateFile)) {
   $state = Get-Content $stateFile -Raw | ConvertFrom-Json
-  if ($state.inputs -ne $fingerprint) {
+  # Patches added since then go into the source as it is, and the compile goes on.
+  $updated = $false
+  if ($state.inputs -ne $fingerprint -and (Test-CompileStarted)) {
+    & (Join-Path $scripts 'update-patches.ps1') -Root $Root
+    if ($LASTEXITCODE -eq 0) {
+      Set-Content -Path $stateFile -Value (@{ inputs = $fingerprint } | ConvertTo-Json) -Encoding UTF8
+      $updated = $true
+    }
+  }
+  if ($state.inputs -ne $fingerprint -and -not $updated) {
     Say 'WARN' 'The version or the patches changed since the source was prepared.'
     Say 'WARN' 'The source must be prepared again and everything compiled again (many hours).'
     if (-not $StartOver) {
@@ -116,11 +132,7 @@ if ($prepared -and (Test-Path $stateFile)) {
 
 # ---- Step 3 of 4: build ----
 Say 'INFO' 'Step 3 of 4: build (the long part)'
-$compileStarted = $true
-foreach ($need in @('out\Default\args.gn', 'out\Default\gn.exe', 'third_party\rust-toolchain\bin\bindgen.exe', 'third_party\rust-toolchain\crubit\bin\cc_bindings_from_rs.exe')) {
-  if (-not (Test-Path (Join-Path $source $need))) { $compileStarted = $false }
-}
-if ($compileStarted) {
+if (Test-CompileStarted) {
   & (Join-Path $scripts 'build.ps1') -Root $Root -Resume -Threads $Threads
 } else {
   # The first part (download, prepare, patch) did not finish before: do it again from a clean state.

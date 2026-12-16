@@ -41,8 +41,12 @@ WITHOUT THE WINDOW (the same thing in a console):
    powershell -ExecutionPolicy Bypass -File .\run.ps1        (Ctrl+C pauses; run it again to continue)
    powershell -ExecutionPolicy Bypass -File .\status.ps1     (progress, from another window)
 
-If the version or the patches changed, the builder says so and asks before it starts over.
-Starting over takes as long as the first build.
+A FIX FOR A BUILD THAT STOPPED WITH AN ERROR: download this repository again, open the window in the
+new folder and press Continue. The builder adds the new patch to the source it already has and goes on;
+what was compiled stays. It does not ask to start over.
+
+If the version changed, or a patch that is already in the source changed, the builder says so and asks
+before it starts over. Starting over takes as long as the first build.
 
 A PC THAT BUILT AN OLDER VERSION: download this repository again and press Start in the new folder.
 Say Yes to starting over. The old files in C:\nx are removed by the builder. It installs what the new
